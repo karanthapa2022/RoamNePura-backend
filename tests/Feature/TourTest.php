@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\Storage;
 use App\Models\Tour;
 use App\Models\User;
 use Tests\TestCase;
+use Illuminate\Http\UploadedFile;
 
 class TourTest extends TestCase
 {
@@ -181,4 +182,98 @@ class TourTest extends TestCase
 
         $response->assertStatus(403);
     }
+    public function test_admin_cannot_create_tour_with_more_than_10_gallery_images(): void
+{
+    Storage::fake('public');
+
+    $admin = User::factory()->create(['is_admin' => true]);
+    $token = $admin->createToken('test')->plainTextToken;
+
+    $galleryImages = [];
+
+    for ($i = 1; $i <= 11; $i++) {
+        $galleryImages[] = UploadedFile::fake()->image("gallery-{$i}.jpg");
+    }
+
+    $response = $this->withToken($token)->post('/api/admin/tours', [
+        'name' => 'Gallery Test Tour',
+        'slug' => 'gallery-test-tour',
+        'description' => 'A test tour.',
+        'duration' => '5 Days',
+        'difficulty' => 'Easy',
+        'price' => 500,
+        'gallery_images' => $galleryImages,
+    ], ['Accept' => 'application/json']);
+
+    $response->assertStatus(422)
+             ->assertJsonValidationErrors(['gallery_images']);
+
+    $this->assertDatabaseMissing('tours', [
+        'slug' => 'gallery-test-tour',
+    ]);
+}
+
+public function test_admin_cannot_add_gallery_images_beyond_10_total(): void
+{
+    Storage::fake('public');
+
+    $admin = User::factory()->create(['is_admin' => true]);
+    $token = $admin->createToken('test')->plainTextToken;
+
+    $existingImages = [];
+
+    for ($i = 1; $i <= 10; $i++) {
+        $existingImages[] = "tours/gallery/image-{$i}.jpg";
+    }
+
+    $tour = Tour::factory()->create([
+        'gallery_images' => $existingImages,
+    ]);
+
+    $response = $this->withToken($token)->put(
+        "/api/admin/tours/{$tour->id}",
+        [
+            'gallery_images' => [
+                UploadedFile::fake()->image('extra-image.jpg'),
+            ],
+        ],
+        ['Accept' => 'application/json']
+    );
+
+    $response->assertStatus(422)
+             ->assertJsonPath(
+                 'message',
+                 'A tour can have a maximum of 10 gallery images.'
+             );
+}
+public function test_admin_cannot_remove_gallery_image_with_invalid_path(): void
+{
+    Storage::fake('public');
+
+    $admin = User::factory()->create(['is_admin' => true]);
+    $token = $admin->createToken('test')->plainTextToken;
+
+    $tour = Tour::factory()->create([
+        'gallery_images' => [
+            'tours/gallery/image-1.jpg',
+        ],
+    ]);
+
+    $response = $this->withToken($token)->put(
+        "/api/admin/tours/{$tour->id}",
+        [
+            '_remove_gallery' => [
+                '../outside/image.jpg',
+            ],
+        ],
+        ['Accept' => 'application/json']
+    );
+
+    $response->assertStatus(422)
+             ->assertJsonValidationErrors(['_remove_gallery.0']);
+
+    $this->assertDatabaseHas('tours', [
+        'id' => $tour->id,
+    ]);
+}
 }

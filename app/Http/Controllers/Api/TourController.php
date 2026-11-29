@@ -62,7 +62,7 @@ class TourController extends Controller
             'image' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:2048',
             'highlights' => 'nullable|string',
             'itinerary' => 'nullable|array',
-            'gallery_images' => 'nullable|array',
+            'gallery_images' => 'nullable|array|max:10',
             'gallery_images.*' => 'image|mimes:jpeg,png,jpg,webp|max:2048',
             'is_published' => 'sometimes|boolean',
         ]);
@@ -113,7 +113,10 @@ public function update(Request $request, string $id)
         'gallery_images' => 'nullable|array',
         'gallery_images.*' => 'image|mimes:jpeg,png,jpg,webp|max:2048',
         '_remove_gallery' => 'sometimes|array',
-        '_remove_gallery.*' => 'string',
+'_remove_gallery.*' => [
+    'string',
+    'regex:/^tours\/gallery\/[A-Za-z0-9_-]+\.(jpg|jpeg|png|webp)$/i',
+],
         'is_published' => 'sometimes|boolean',
     ]);
 
@@ -123,6 +126,23 @@ public function update(Request $request, string $id)
 
     $galleryFiles = $request->file('gallery_images', []);
     unset($validated['gallery_images']);
+
+    // Enforce a maximum of 10 gallery images per tour.
+$remainingGalleryCount = count(array_diff(
+    $tour->gallery_images ?? [],
+    $imagesToRemove
+));
+
+if ($remainingGalleryCount + count($galleryFiles) > 10) {
+    return response()->json([
+        'message' => 'A tour can have a maximum of 10 gallery images.',
+        'errors' => [
+            'gallery_images' => [
+                'Please remove existing images before adding more.',
+            ],
+        ],
+    ], 422);
+}
 
     // Replace cover image if a new one was uploaded.
     if ($request->hasFile('image')) {

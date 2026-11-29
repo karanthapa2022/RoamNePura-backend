@@ -155,8 +155,16 @@ public function changePassword(Request $request)
     }
 
     $user->update([
-        'password' => Hash::make($validated['password']),
-    ]);
+    'password' => $validated['password'],
+]);
+
+$currentToken = $user->currentAccessToken();
+
+if ($currentToken) {
+    $user->tokens()
+        ->where('id', '!=', $currentToken->getKey())
+        ->delete();
+}
 
     return response()->json([
         'message' => 'Your password has been changed successfully.',

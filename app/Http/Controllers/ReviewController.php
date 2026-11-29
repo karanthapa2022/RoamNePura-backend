@@ -7,16 +7,23 @@ use Illuminate\Http\Request;
 
 class ReviewController extends Controller
 {
-    // Show approved reviews publicly.
-    public function index()
-    {
-        $reviews = Review::where('is_approved', true)
-            ->latest()
-            ->get();
+    // Show approved reviews publicly without exposing customer emails.
+public function index()
+{
+    $reviews = Review::where('is_approved', true)
+        ->select([
+            'id',
+            'name',
+            'tour',
+            'rating',
+            'comment',
+            'created_at',
+        ])
+        ->latest()
+        ->get();
 
-        return response()->json($reviews);
-    }
-
+    return response()->json($reviews);
+}
     // Submit a customer review.
 
 public function store(Request $request)

@@ -126,4 +126,22 @@ class InquiryTest extends TestCase
         $count = DB::select("SELECT name FROM sqlite_master WHERE type='table' AND name='inquiries'");
         $this->assertNotEmpty($count, 'inquiries table was dropped — SQL injection vulnerability detected!');
     }
+    public function test_public_inquiry_is_rate_limited_after_ten_requests(): void
+{
+    $payload = [
+        'name' => 'Test Customer',
+        'email' => 'customer@example.com',
+        'message' => 'I would like more information about this tour.',
+    ];
+
+    for ($i = 0; $i < 10; $i++) {
+        $this->postJson('/api/inquiries', $payload)
+            ->assertStatus(201);
+    }
+
+    $this->postJson('/api/inquiries', $payload)
+        ->assertStatus(429);
+
+    $this->assertDatabaseCount('inquiries', 10);
+}
 }

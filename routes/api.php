@@ -13,7 +13,8 @@ use App\Http\Controllers\Api\AdminNotificationController;
 
 
 // Admin authentication
-Route::post('/admin/login', [AdminAuthController::class, 'login']);
+Route::post('/admin/login', [AdminAuthController::class, 'login'])
+    ->middleware('throttle:5,1');
 
 // Admin password recovery
 Route::post('/admin/forgot-password', [
@@ -29,7 +30,8 @@ Route::post('/admin/reset-password', [
 
 
 // Public booking
-Route::post('/bookings', [BookingController::class, 'store']);
+Route::post('/bookings', [BookingController::class, 'store'])
+    ->middleware('throttle:10,1');
 
 // Public destinations
 Route::get('/destinations', [DestinationController::class, 'index']);
@@ -40,7 +42,8 @@ Route::get('/tours', [TourController::class, 'index']);
 Route::get('/tours/{slug}', [TourController::class, 'show']);
 
 // Public inquiries
-Route::post('/inquiries', [InquiryController::class, 'store']);
+Route::post('/inquiries', [InquiryController::class, 'store'])
+    ->middleware('throttle:10,1');
 
 // Public reviews
 Route::get('/reviews', [ReviewController::class, 'index']);
@@ -88,6 +91,7 @@ Route::patch('/notifications/{id}/read', [AdminNotificationController::class, 'm
 
         // Bookings management
 Route::get('/bookings', [BookingController::class, 'adminIndex']);
+Route::get('/bookings/summary', [BookingController::class, 'adminSummary']);
 Route::patch('/bookings/{booking}/status', [BookingController::class, 'updateStatus']);
 
         // Reviews management

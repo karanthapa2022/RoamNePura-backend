@@ -5,6 +5,10 @@ namespace Tests\Feature;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use App\Models\User;
 use Tests\TestCase;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Password;
 
 class AuthTest extends TestCase
 {
@@ -93,22 +97,44 @@ class AuthTest extends TestCase
 
     // ─── PASSWORD CHANGE ───────────────────────────────────────────────────
 
-    public function test_admin_can_change_password(): void
-    {
-        $admin = User::factory()->create([
-            'password' => bcrypt('old_password'),
-            'is_admin' => true,
-        ]);
-        $token = $admin->createToken('test')->plainTextToken;
+    public function test_admin_can_change_password_and_revoke_other_tokens(): void
+{
+    $admin = User::factory()->create([
+        'password' => bcrypt('old_password'),
+        'is_admin' => true,
+    ]);
 
-        $response = $this->withToken($token)->patchJson('/api/admin/change-password', [
-            'current_password'      => 'old_password',
-            'password'              => 'new_secure_password',
+    // Create the current session and another session.
+    $currentToken = $admin->createToken('current-session');
+    $otherToken = $admin->createToken('other-session');
+
+    $response = $this->withToken($currentToken->plainTextToken)
+        ->patchJson('/api/admin/change-password', [
+            'current_password' => 'old_password',
+            'password' => 'new_secure_password',
             'password_confirmation' => 'new_secure_password',
         ]);
 
-        $response->assertStatus(200);
-    }
+    $response->assertOk();
+
+    // Verify the new password works.
+    $this->assertTrue(
+        \Illuminate\Support\Facades\Hash::check(
+            'new_secure_password',
+            $admin->fresh()->password
+        )
+    );
+
+    // Current session must remain valid.
+    $this->assertDatabaseHas('personal_access_tokens', [
+        'id' => $currentToken->accessToken->id,
+    ]);
+
+    // Other sessions must be revoked.
+    $this->assertDatabaseMissing('personal_access_tokens', [
+        'id' => $otherToken->accessToken->id,
+    ]);
+}
 
     public function test_password_change_fails_with_wrong_current_password(): void
     {
@@ -238,4 +264,133 @@ class AuthTest extends TestCase
     )->greaterThan(now()->subMinute())
 );
     }
+
+    // ─── LOGIN RATE LIMIT SECURITY ─────────────────────────────────────
+
+    public function test_admin_login_is_rate_limited_after_five_attempts(): void
+    {
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/api/admin/login', [
+                'email' => 'admin@example.com',
+                'password' => 'wrong-password',
+            ]);
+        }
+
+        $response = $this->postJson('/api/admin/login', [
+            'email' => 'admin@example.com',
+            'password' => 'wrong-password',
+        ]);
+
+        $response->assertStatus(429);
+    }
+    public function test_admin_can_request_password_reset_link(): void
+{
+    Notification::fake();
+
+    $admin = User::factory()->create([
+        'email' => 'admin@example.com',
+        'is_admin' => true,
+    ]);
+
+    $response = $this->postJson('/api/admin/forgot-password', [
+        'email' => $admin->email,
+    ]);
+
+    $response->assertOk()
+        ->assertJson([
+            'message' => 'If an admin account exists for that email, a password reset link has been sent.',
+        ]);
+
+    Notification::assertSentTo($admin, ResetPassword::class);
+}
+
+public function test_password_reset_request_does_not_reveal_non_admin_accounts(): void
+{
+    Notification::fake();
+
+    $user = User::factory()->create([
+        'email' => 'user@example.com',
+        'is_admin' => false,
+    ]);
+
+    $response = $this->postJson('/api/admin/forgot-password', [
+        'email' => $user->email,
+    ]);
+
+    $response->assertOk();
+
+    Notification::assertNothingSent();
+}
+
+public function test_admin_can_reset_password_and_revoke_all_tokens(): void
+{
+    Notification::fake();
+
+    $admin = User::factory()->create([
+        'email' => 'admin@example.com',
+        'is_admin' => true,
+    ]);
+
+    $token = $admin->createToken('old-session');
+
+    $resetToken = Password::createToken($admin);
+
+    $response = $this->postJson('/api/admin/reset-password', [
+        'email' => $admin->email,
+        'token' => $resetToken,
+        'password' => 'new_secure_password',
+        'password_confirmation' => 'new_secure_password',
+    ]);
+
+    $response->assertOk();
+
+    $this->assertTrue(Hash::check(
+        'new_secure_password',
+        $admin->fresh()->password
+    ));
+
+    $this->assertDatabaseMissing('personal_access_tokens', [
+        'id' => $token->accessToken->id,
+    ]);
+}
+
+public function test_password_reset_rejects_invalid_token(): void
+{
+    $admin = User::factory()->create([
+        'is_admin' => true,
+    ]);
+
+    $response = $this->postJson('/api/admin/reset-password', [
+        'email' => $admin->email,
+        'token' => 'invalid-token',
+        'password' => 'new_secure_password',
+        'password_confirmation' => 'new_secure_password',
+    ]);
+
+    $response->assertStatus(422);
+}
+public function test_password_reset_rejects_expired_token(): void
+{
+    $admin = User::factory()->create([
+        'is_admin' => true,
+    ]);
+
+    $resetToken = Password::createToken($admin);
+
+    // Move the token creation time beyond the 60-minute expiry.
+    \Illuminate\Support\Facades\DB::table('password_reset_tokens')
+        ->where('email', $admin->email)
+        ->update([
+            'created_at' => now()->subMinutes(61),
+        ]);
+
+    $response = $this->postJson('/api/admin/reset-password', [
+        'email' => $admin->email,
+        'token' => $resetToken,
+        'password' => 'new_secure_password',
+        'password_confirmation' => 'new_secure_password',
+    ]);
+
+    $response->assertStatus(422);
+}
 }
