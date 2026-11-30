@@ -21,7 +21,7 @@ class BookingController extends Controller
             'email' => ['required', 'email', 'max:255'],
             'phone' => ['required', 'string', 'max:255'],
             'tour' => ['required', 'string', 'max:255'],
-            'travel_date' => ['required', 'date'],
+            'travel_date' => ['required', 'date', 'after_or_equal:today'],
             'travelers' => ['required', 'integer', 'min:1'],
             'message' => ['nullable', 'string'],
         ]);

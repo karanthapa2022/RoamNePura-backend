@@ -120,6 +120,54 @@ class BookingTest extends TestCase
             ->assertJsonValidationErrors(['travel_date']);
     }
 
+
+public function test_booking_accepts_today_as_travel_date(): void
+{
+    Notification::fake();
+
+    $response = $this->postJson('/api/bookings', [
+        'name' => 'Today Customer',
+        'email' => 'today@example.com',
+        'phone' => '1234567890',
+        'tour' => 'Annapurna Circuit',
+        'travel_date' => now()->toDateString(),
+        'travelers' => 1,
+    ]);
+
+    $response->assertStatus(201);
+}
+
+public function test_booking_accepts_future_travel_date(): void
+{
+    Notification::fake();
+
+    $response = $this->postJson('/api/bookings', [
+        'name' => 'Future Customer',
+        'email' => 'future@example.com',
+        'phone' => '1234567890',
+        'tour' => 'Everest Base Camp',
+        'travel_date' => now()->addDays(10)->toDateString(),
+        'travelers' => 2,
+    ]);
+
+    $response->assertStatus(201);
+}
+
+public function test_booking_rejects_past_travel_date(): void
+{
+    $response = $this->postJson('/api/bookings', [
+        'name' => 'Past Customer',
+        'email' => 'past@example.com',
+        'phone' => '1234567890',
+        'tour' => 'Annapurna Circuit',
+        'travel_date' => now()->subDay()->toDateString(),
+        'travelers' => 1,
+    ]);
+
+    $response->assertStatus(422)
+        ->assertJsonValidationErrors(['travel_date']);
+}
+
     public function test_booking_message_is_optional(): void
     {
         Notification::fake();
